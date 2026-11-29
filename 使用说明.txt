@@ -1,4 +1,4 @@
-IPRC1000 原生内核 v0.4.69
+IPRC1000 原生内核 v0.4.70
 ========================
 
 适用遥控器：Verizon FiOS IPTV 遥控器（型号 IPRC1000，博通 BCM20734，蓝牙+红外双模）。
@@ -143,13 +143,19 @@ IPRC1000 原生内核 v0.4.69
 
 七、日志（以及诊断命令）
 
+   --check-install  ★ 安装完整性自检：逐项列出缺什么（升级后图标变蓝方块、桌宠点不开，
+                      先跑这条，一眼看出是文件没装上还是别的问题）
    --hid-probe    按键链路诊断（列 Raw Input 设备 + 匹配遥控器的设备名，不打开 \kbd）
    --restore-keyboard  可选：需要让遥控器重新出现在 Raw Input 列表时使用（改绑不是故障）
    --check-key    查某个键绑了什么    例：--check-key 08
+   --keymap-dump <文件> <组号>   把某组的键位实际解析结果导成文本（查"改了没生效"用）
+   --scene-detect 查当前前台窗口匹配到哪个场景（轮盘弹错内容时用）
+   --scene-focus-test <号>  只算场景锚点会点到哪，不真点（验证学得对不对）
+   --pet start|stop|status  桌宠开关与状态；--pet tray-hide / tray-show 收/放它的托盘图标
    --diag         模块/线程/内存概况
    --repair       等价于界面「一键修复」
    <程序目录>\logs\native.log
-   所有诊断信息都在这里（按键、注入、宏、录制、安装）。
+   所有诊断信息都在这里（按键、注入、宏、录制、安装、场景、桌宠）。
 
 
 八、已知限制
@@ -173,6 +179,7 @@ IPRC1000 原生内核 v0.4.69
 九、文件说明
    IPRC1000-Native.exe    主程序
    WinUHid.dll            虚拟键盘（必须与 exe 同目录）
+   icon-*.png             托盘图标（**必须与 exe 同目录**；缺了程序会自动从 icon.ico 缩放兜底）
    assets\                自动安装用（VB-CABLE 安装包 + WinUHid 驱动）
    assets\pet\            桌宠 KuroCat.exe（MIT，独立开源项目；附 LICENSE-KuroCat.txt）
    icon-*.png             托盘图标

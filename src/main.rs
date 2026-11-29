@@ -405,6 +405,7 @@ fn main() {
             || a == "--keymap-dump"
             || a == "--scene-detect"
             || a == "--pet"
+            || a == "--check-install"
     });
     if !is_cli_tool {
         redirect_stderr_to_file();
@@ -649,6 +650,73 @@ fn main() {
             let act = keymap::action_of(u);
             let vks = keymap::vks_of(u);
             eprintln!("  0x{u:02X} {label:<8} id={id:<12} action={act:?} vks={vks:?}");
+        }
+        use std::io::Write as _;
+        let _ = std::io::stderr().flush();
+        std::process::exit(0);
+    }
+
+    // 安装完整性自检：比对**实际安装目录**与应有清单（2026-11-29）
+    //   背景：D:\IPRC1000-Native 实测缺 5 个 icon-*.png ⇒ 托盘图标退化成蓝色方块。
+    //   打包断言只查"包里有没有"，查不到"装完还剩什么"，所以补这条。
+    if std::env::args().any(|a| a == "--check-install") {
+        let dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_default();
+        eprintln!("检查安装目录：{}", dir.display());
+
+        let need = [
+            "IPRC1000-Native.exe", "WinUHid.dll", "使用说明.txt", "一键安装.cmd",
+            "icon-16.png", "icon-20.png", "icon-32.png", "icon-48.png", "icon-64.png", "icon.ico",
+            "assets/configure-audio.ps1",
+            "assets/VBCABLE_Driver_Pack45.zip",
+            "assets/winuhid/WinUHid.dll",
+            "assets/winuhid/WinUHidPublisher.cer",
+            "assets/winuhid/driver/WinUHidDriver.inf",
+            "assets/winuhid/driver/WinUHidDriver.cat",
+            "assets/winuhid/driver/WinUHidDriver.dll",
+            "assets/pet/KuroCat.exe",
+            "assets/pet/LICENSE-KuroCat.txt",
+        ];
+        // 不该存在的历史文件名（混进来 = 装的是旧包或升级没清干净）
+        let forbid = ["assets/configure-xiaomi-audio.ps1"];
+        // 影响功能的项：缺了要点出来，别的只是"不影响用"
+        let critical = [
+            "IPRC1000-Native.exe", "WinUHid.dll", "assets/pet/KuroCat.exe",
+        ];
+
+        let mut missing: Vec<&str> = Vec::new();
+        for n in need {
+            let p = dir.join(n.replace('/', "\\"));
+            if p.is_file() {
+                eprintln!("  √ {n}");
+            } else {
+                let tag = if critical.contains(&n) { "× 影响功能" } else { "×" };
+                eprintln!("  {tag} {n}");
+                missing.push(n);
+            }
+        }
+        let mut stale: Vec<&str> = Vec::new();
+        for n in forbid {
+            if dir.join(n.replace('/', "\\")).exists() {
+                eprintln!("  ！历史残留 {n}（不影响运行，但说明装的是旧包或升级没清干净）");
+                stale.push(n);
+            }
+        }
+        eprintln!();
+        if missing.is_empty() {
+            eprintln!("⇒ 安装完整（{} 项齐全）", need.len());
+        } else {
+            eprintln!("⇒ 缺 {} 项：{}", missing.len(), missing.join("、"));
+            let hurts: Vec<&str> = missing.iter().copied().filter(|n| critical.contains(n)).collect();
+            if !hurts.is_empty() {
+                eprintln!("   其中影响功能：{}", hurts.join("、"));
+            }
+            eprintln!("   处理：用同版本的 Setup 重装一次（安装包会补齐），或从 zip 里解压同名文件过来。");
+        }
+        if !stale.is_empty() {
+            eprintln!("   残留文件可手动删除：{}", stale.join("、"));
         }
         use std::io::Write as _;
         let _ = std::io::stderr().flush();
@@ -1641,18 +1709,27 @@ fn load_icon() -> Option<tray_icon::Icon> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     // ★ 顺序很重要：32/48 的 PNG 最稳。
-    //   原来只给 icon.ico，而它是 256×256 单帧 —— tray-icon 加载失败后
-    //   静默退回"纯蓝色方块"（这就是你看到那个方块的原因）。
     for p in [
         dir.join("icon-32.png"),
         dir.join("icon-48.png"),
         dir.join("assets").join("icon-32.png"),
-        dir.join("icon.ico"),
     ] {
         if let Ok(img) = image::open(&p) {
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
             return tray_icon::Icon::from_rgba(rgba.into_raw(), w, h).ok();
+        }
+    }
+    // ★ 兜底：**只有 icon.ico 时必须先缩放**（2026-11-29 真机：D 盘安装目录缺
+    //   icon-*.png，只剩 256×256 单帧 ico，tray-icon 直接吃会失败 ⇒ 静默变蓝色方块）。
+    //   旧版安装包装出来的目录就会缺这几个 png，所以这条兜底不是可选项。
+    for p in [dir.join("icon.ico"), dir.join("assets").join("icon.ico")] {
+        if let Ok(img) = image::open(&p) {
+            let rgba = img.to_rgba8();
+            let small = image::imageops::resize(
+                &rgba, 32, 32, image::imageops::FilterType::Lanczos3,
+            );
+            return tray_icon::Icon::from_rgba(small.into_raw(), 32, 32).ok();
         }
     }
     None
